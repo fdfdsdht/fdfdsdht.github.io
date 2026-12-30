@@ -8,22 +8,18 @@ on:
 permissions:
   contents: write
   pages: write
-  id-token: write
 
 concurrency:
-  group: deploy-pages
+  group: sync-site-files
   cancel-in-progress: false
 
 env:
   SITE_ZIP_URL: "https://aka.doubaocdn.com/s/xQP8Xuudpn"
 
 jobs:
-  deploy:
+  sync:
     if: ${{ !contains(github.event.head_commit.message || '', '[skip ci]') }}
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -37,25 +33,7 @@ jobs:
           touch _site/.nojekyll
           ls -la _site
 
-      - name: Configure Pages
-        id: configure
-        continue-on-error: true
-        uses: actions/configure-pages@v5
-
-      - name: Upload Pages artifact
-        if: ${{ steps.configure.outcome == 'success' }}
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
-
-      - name: Deploy to GitHub Pages
-        id: deployment
-        if: ${{ steps.configure.outcome == 'success' }}
-        continue-on-error: true
-        uses: actions/deploy-pages@v4
-
-      - name: Sync files to main branch (branch-based Pages fallback)
-        if: ${{ steps.deployment.outcome != 'success' }}
+      - name: Sync files to main branch
         run: |
           set -e
           cp -a _site/. .
@@ -68,3 +46,13 @@ jobs:
           fi
           git commit -m "Sync site files [skip ci]"
           git push
+
+      - name: Request Pages build
+        run: |
+          curl -sS -X POST \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${{ github.repository }}/pages/builds" \
+            -o /tmp/pages_build_resp.json -w "pages build request HTTP %{http_code}\n"
+          head -c 600 /tmp/pages_build_resp.json || true
